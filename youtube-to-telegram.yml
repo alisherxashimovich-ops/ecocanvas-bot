@@ -1,0 +1,40 @@
+name: EcoCanvas YouTube -> Telegram
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # har 10 daqiqada
+  workflow_dispatch:          # qo'lda ishga tushirish tugmasi
+
+permissions:
+  contents: write
+
+concurrency:
+  group: youtube-to-telegram
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Yangi videolarni tekshirish
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          YOUTUBE_CHANNEL_ID: ${{ secrets.YOUTUBE_CHANNEL_ID }}
+        run: python bot.py
+
+      - name: Holatni saqlash
+        run: |
+          if [ -n "$(git status --porcelain seen_videos.json)" ]; then
+            git config user.name "ecocanvas-bot"
+            git config user.email "bot@users.noreply.github.com"
+            git add seen_videos.json
+            git commit -m "Yuborilgan videolar ro'yxati yangilandi"
+            git push
+          fi
