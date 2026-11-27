@@ -1,13 +1,13 @@
 """
 EcoCanvas YouTube -> Telegram bot.
 
-YouTube kanalining RSS lentasini tekshiradi va yangi chiqqan har bir video
-(Shorts ham, uzun video ham) linkini Telegram kanalga yuboradi.
+Checks the YouTube channel's RSS feed and posts a link to every new video
+(Shorts and long videos) to the Telegram channel.
 
-Kerakli muhit o'zgaruvchilari (GitHub Secrets):
-  TELEGRAM_BOT_TOKEN  - @BotFather bergan token
-  TELEGRAM_CHAT_ID    - kanal: @kanal_username yoki -100xxxxxxxxxx
-  YOUTUBE_CHANNEL_ID  - UC... bilan boshlanadigan YouTube kanal ID
+Required environment variables (GitHub Secrets):
+  TELEGRAM_BOT_TOKEN  - token from @BotFather
+  TELEGRAM_CHAT_ID    - channel: @channel_username or -100xxxxxxxxxx
+  YOUTUBE_CHANNEL_ID  - YouTube channel ID starting with UC...
 """
 
 import json
@@ -31,7 +31,7 @@ NS = {
 def env(name: str) -> str:
     value = os.environ.get(name, "").strip()
     if not value:
-        print(f"XATO: {name} o'rnatilmagan (GitHub Secrets'ga qo'shing).")
+        print(f"ERROR: {name} is not set (add it to GitHub Secrets).")
         sys.exit(1)
     return value
 
@@ -51,7 +51,7 @@ def fetch_feed(channel_id: str) -> list[dict]:
         published = entry.findtext("atom:published", default="", namespaces=NS)
         if vid:
             videos.append({"id": vid, "title": title, "link": link, "published": published})
-    # Lenta yangidan eskiga tartiblangan; eskidan yangiga yuborish uchun aylantiramiz
+    # Feed is newest-first; sort oldest-first so posts go out in order
     videos.sort(key=lambda v: v["published"])
     return videos
 
@@ -71,7 +71,7 @@ def save_state(ids: list[str]) -> None:
 def build_message(video: dict) -> str:
     is_short = "/shorts/" in video["link"]
     link = f"https://youtube.com/shorts/{video['id']}" if is_short else f"https://youtu.be/{video['id']}"
-    kind = "Yangi Shorts" if is_short else "Yangi video"
+    kind = "New Short" if is_short else "New Video"
     template = os.environ.get("MESSAGE_TEMPLATE", "").strip()
     if template:
         return template.replace("{title}", video["title"]).replace("{link}", link).replace("{kind}", kind)
@@ -79,7 +79,7 @@ def build_message(video: dict) -> str:
         f"🎵 <b>{kind} — EcoCanvas</b>\n\n"
         f"{escape_html(video['title'])}\n\n"
         f"▶️ {link}\n\n"
-        f"👍 Like va Subscribe qilishni unutmang!"
+        f"👍 Don't forget to Like and Subscribe!"
     )
 
 
@@ -100,9 +100,9 @@ def send_telegram(token: str, chat_id: str, text: str) -> None:
         with urllib.request.urlopen(req, timeout=30) as resp:
             result = json.loads(resp.read())
     except urllib.error.HTTPError as e:
-        raise RuntimeError(f"Telegram xatosi {e.code}: {e.read().decode(errors='ignore')}") from e
+        raise RuntimeError(f"Telegram error {e.code}: {e.read().decode(errors='ignore')}") from e
     if not result.get("ok"):
-        raise RuntimeError(f"Telegram xatosi: {result}")
+        raise RuntimeError(f"Telegram error: {result}")
 
 
 def main() -> None:
@@ -112,28 +112,28 @@ def main() -> None:
 
     try:
         videos = fetch_feed(channel_id)
-    except Exception as e:  # YouTube ba'zan vaqtincha xato beradi — keyingi safar urinamiz
-        print(f"RSS o'qib bo'lmadi, keyingi tekshiruvda qayta urinamiz: {e}")
+    except Exception as e:  # YouTube sometimes fails temporarily; retry on the next run
+        print(f"Could not read RSS feed, will retry next run: {e}")
         return
 
     state = load_state()
     if state is None:
-        # Birinchi ishga tushish: eski videolarni yubormaymiz, faqat eslab qolamiz
+        # First run: remember existing videos without posting them
         save_state([v["id"] for v in videos])
-        print(f"Birinchi ishga tushish: {len(videos)} ta mavjud video eslab qolindi. Endi faqat yangilari yuboriladi.")
+        print(f"First run: remembered {len(videos)} existing videos. Only new ones will be posted from now on.")
         return
 
     seen = list(state)
     new_videos = [v for v in videos if v["id"] not in seen]
     if not new_videos:
-        print("Yangi video yo'q.")
+        print("No new videos.")
         return
 
     for v in new_videos:
         send_telegram(token, chat_id, build_message(v))
         seen.append(v["id"])
-        save_state(seen)  # har bir yuborishdan keyin saqlaymiz — takror yuborilmasin
-        print(f"Yuborildi: {v['title']} ({v['id']})")
+        save_state(seen)  # save after each post so nothing is sent twice
+        print(f"Posted: {v['title']} ({v['id']})")
 
 
 if __name__ == "__main__":
