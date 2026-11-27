@@ -71,16 +71,26 @@ def save_state(ids: list[str]) -> None:
 def build_message(video: dict) -> str:
     is_short = "/shorts/" in video["link"]
     link = f"https://youtube.com/shorts/{video['id']}" if is_short else f"https://youtu.be/{video['id']}"
-    kind = "New Short" if is_short else "New Video"
-    template = os.environ.get("MESSAGE_TEMPLATE", "").strip()
-    if template:
-        return template.replace("{title}", video["title"]).replace("{link}", link).replace("{kind}", kind)
+    lang = "ru" if is_russian(video["title"]) else "en"
+    t = TEXTS[lang]
+    kind = t["short"] if is_short else t["video"]
     return (
         f"🎵 <b>{kind} — EcoCanvas</b>\n\n"
         f"{escape_html(video['title'])}\n\n"
         f"▶️ {link}\n\n"
-        f"👍 Don't forget to Like and Subscribe!"
+        f"{t['cta']}"
     )
+
+
+# Message language follows the video title: any Cyrillic letter -> Russian, otherwise English
+TEXTS = {
+    "en": {"short": "New Short", "video": "New Video", "cta": "👍 Don't forget to Like and Subscribe!"},
+    "ru": {"short": "Новый Shorts", "video": "Новое видео", "cta": "👍 Не забудьте поставить лайк и подписаться!"},
+}
+
+
+def is_russian(text: str) -> bool:
+    return any("Ѐ" <= ch <= "ӿ" for ch in text)
 
 
 def escape_html(text: str) -> str:
